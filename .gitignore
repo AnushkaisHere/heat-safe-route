@@ -1,0 +1,23 @@
+# Large PLATEAU data downloads — re-download from links in README
+13108_koto-ku_pref_2025_citygml_1_op/
+13108_koto-ku_pref_2025_3dtiles_mvt_1_op/
+13108_koto-ku_pref_2025_citygml_1_op_bldg_3dtiles_13108_koto-ku_lod1/
+13108_koto-ku_pref_2025_citygml_1_op_wtr_3dtiles_lod1/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Claude Code session data
+.claude/

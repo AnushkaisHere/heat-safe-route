@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Heat-Safe Route — Koto-ku, Tokyo</title>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+:root {
+  --bg:           #F7F4EC;
+  --surface:      #FFFFFF;
+  --surface-soft: #FBF9F3;
+  --text-primary: #2B2620;
+  --text-secondary:#756E62;
+  --border:       #E6E0D2;
+  --clay:         #C2694A;
+  --clay-hover:   #AD5740;
+  --clay-soft:    #ECD9CE;
+  --green:        #3F6657;
+  --green-soft:   #E3ECE6;
+  --danger:       #A23B2E;
+  --orange:       #B07D3A;
+  --r:            14px;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 100%; height: 100%; overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  color: var(--text-primary); background: var(--bg);
+}
+
+/* ── loading ─────────────────────────────── */
+#loading {
+  position: fixed; inset: 0; z-index: 100;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 16px; background: var(--bg);
+}
+.spinner {
+  width: 40px; height: 40px;
+  border: 3px solid var(--border); border-top-color: var(--clay);
+  border-radius: 50%; animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+#loading p { font-size: 15px; color: var(--text-secondary); font-weight: 500; }
+
+/* ── header ──────────────────────────────── */
+#header {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 30;
+  background: var(--clay); color: #fff;
+  height: 52px; display: flex; align-items: center; padding: 0 16px; gap: 10px;
+  box-shadow: 0 2px 10px rgba(0,0,0,.25);
+}
+#logo { font-size: 16px; font-weight: 700; letter-spacing: -0.2px; flex: 1; display: flex; align-items: center; gap: 8px; }
+#origin-line { font-size: 12px; font-weight: 400; opacity: .8; display: block; }
+#btn-3d {
+  font-size: 12px; font-weight: 600; padding: 7px 13px; border-radius: 8px;
+  border: 1.5px solid rgba(255,255,255,.4); background: rgba(255,255,255,.15);
+  color: #fff; cursor: pointer; white-space: nowrap; text-decoration: none;
+  transition: background .15s; display: flex; align-items: center; gap: 5px;
+}
+#btn-3d:hover { background: rgba(255,255,255,.28); }
+
+/* ── map ─────────────────────────────────── */
+#map {
+  position: fixed; top: 52px; left: 0; right: 0;
+  bottom: 0; /* will be adjusted by JS when panel opens */
+  transition: bottom .35s cubic-bezier(.4,0,.2,1);
+}
+
+/* ── tap prompt ──────────────────────────── */
+#tap-prompt {
+  position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%);
+  z-index: 20; background: var(--text-primary); color: #fff;
+  padding: 13px 24px; border-radius: 28px;
+  font-size: 14px; font-weight: 600; white-space: nowrap;
+  box-shadow: 0 4px 20px rgba(0,0,0,.3);
+  display: flex; align-items: center; gap: 10px;
+  transition: opacity .3s, transform .3s;
+}
+#tap-prompt .dot {
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--green); box-shadow: 0 0 0 0 rgba(63,102,87,.5);
+  animation: pulse 2s infinite;
+}
+@keyframes pulse {
+  0%   { box-shadow: 0 0 0 0   rgba(63,102,87,.5); }
+  70%  { box-shadow: 0 0 0 10px rgba(63,102,87,0); }
+  100% { box-shadow: 0 0 0 0   rgba(63,102,87,0); }
+}
+#tap-prompt.hidden { opacity: 0; pointer-events: none; transform: translateX(-50%) translateY(10px); }
+
+/* ── bottom panel ────────────────────────── */
+#panel {
+  position: fixed; left: 0; right: 0; bottom: -400px;
+  z-index: 25; background: var(--surface);
+  border-top: 3px solid var(--clay);
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -6px 30px rgba(0,0,0,.15);
+  transition: bottom .35s cubic-bezier(.4,0,.2,1);
+  max-height: calc(100vh - 52px - 60px); /* never covers full map */
+  overflow-y: auto;
+  padding-bottom: 12px;
+}
+#panel.open { bottom: 0; }
+#drag-handle { width: 40px; height: 4px; background: var(--border); border-radius: 2px; margin: 12px auto 0; }
+
+/* ── controls ────────────────────────────── */
+#controls {
+  display: flex; align-items: center; gap: 6px;
+  padding: 12px 16px 8px; flex-wrap: wrap;
+}
+.ctrl-label { font-size: 11px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .4px; }
+.pill-row { display: flex; gap: 3px; background: var(--bg); padding: 3px; border-radius: 10px; }
+.pill {
+  font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 7px;
+  border: none; cursor: pointer; background: transparent; color: var(--text-secondary);
+  transition: all .15s;
+}
+.pill.active-time { background: var(--green); color: #fff; }
+.pill.active-mode { background: var(--clay); color: #fff; }
+
+/* ── divider ─────────────────────────────── */
+.div-line { height: 1px; background: var(--border); margin: 4px 16px; }
+
+/* ── route section ───────────────────────── */
+#route-section { padding: 12px 16px 0; display: none; }
+#route-section.show { display: block; }
+
+/* comparison grid */
+.cmp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.cmp-card {
+  border: 2px solid var(--border); border-radius: var(--r);
+  padding: 11px 12px; background: var(--surface-soft);
+  transition: border-color .2s, background .2s;
+}
+.cmp-card.highlight { border-color: var(--green); background: var(--green-soft); }
+.cmp-card.highlight-fast { border-color: var(--clay); background: var(--clay-soft); }
+
+.card-head {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px;
+  margin-bottom: 7px;
+}
+.swatch { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.card-dist { font-size: 22px; font-weight: 800; line-height: 1; color: var(--text-primary); }
+.card-time { font-size: 12px; color: var(--text-secondary); margin-top: 2px; margin-bottom: 7px; }
+
+/* shade bar */
+.shade-track { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; margin-bottom: 5px; }
+.shade-fill  { height: 100%; border-radius: 3px; transition: width .4s ease; }
+
+.card-shade-txt { font-size: 12px; color: var(--text-secondary); margin-bottom: 5px; }
+.risk-badge {
+  display: inline-block; font-size: 10px; font-weight: 800;
+  padding: 3px 8px; border-radius: 5px; color: #fff;
+  text-transform: uppercase; letter-spacing: .4px;
+}
+
+/* headline box */
+#headline-box {
+  background: var(--green-soft); border: 1.5px solid var(--green);
+  border-radius: var(--r); padding: 12px 14px; margin-bottom: 4px;
+}
+#hl-big { font-size: 18px; font-weight: 800; color: var(--green); line-height: 1.2; }
+#hl-sub { font-size: 12px; color: var(--text-secondary); margin-top: 3px; line-height: 1.4; }
+
+/* error box */
+#error-box {
+  display: none; background: #FFF0EE; border: 1.5px solid var(--danger);
+  border-radius: var(--r); padding: 12px 14px; margin-bottom: 4px;
+  color: var(--danger); font-size: 13px; font-weight: 600;
+}
+#error-box.show { display: block; }
+
+/* maplibre tweaks */
+.maplibregl-ctrl-bottom-right { bottom: 16px !important; }
+.maplibregl-ctrl-attrib { font-size: 10px !important; }
+</style>
+</head>
+<body>
+
+<!-- loading -->
+<div id="loading">
+  <div class="spinner"></div>
+  <p>Loading route data…</p>
+</div>
+
+<!-- header -->
+<div id="header">
+  <div id="logo">
+    🌿 Heat-Safe Route
+  </div>
+  <a id="btn-3d" href="heatsafe_cesium.html" target="_blank">🏙 3D</a>
+</div>
+
+<!-- map -->
+<div id="map"></div>
+
+<!-- tap prompt -->
+<div id="tap-prompt">
+  <span class="dot"></span>
+  Tap the map to set your destination
+</div>
+
+<!-- bottom panel -->
+<div id="panel">
+  <div id="drag-handle"></div>
+
+  <!-- controls: time + mode -->
+  <div id="controls">
+    <span class="ctrl-label">Time</span>
+    <div class="pill-row" id="time-pills">
+      <button class="pill" data-hr="9">09:00</button>
+      <button class="pill active-time" data-hr="14">14:00</button>
+      <button class="pill" data-hr="16">16:00</button>
+    </div>
+    <span class="ctrl-label" style="margin-left:4px">Mode</span>
+    <div class="pill-row" id="mode-pills">
+      <button class="pill" data-alpha="0">Fastest</button>
+      <button class="pill" data-alpha="1.5">Balanced</button>
+      <button class="pill active-mode" data-alpha="3">Coolest</button>
+    </div>
+  </div>
+
+  <div class="div-line"></div>
+
+  <!-- route output -->
+  <div id="route-section">
+    <div id="error-box"></div>
+
+    <div class="cmp-grid">
+      <!-- FASTEST card -->
+      <div class="cmp-card" id="card-fast">
+        <div class="card-head" style="color:var(--clay)">
+          <span class="swatch" style="background:var(--clay)"></span>
+          Fastest
+        </div>
+        <div class="card-dist" id="f-dist">—</div>
+        <div class="card-time" id="f-time">—</div>
+        <div class="shade-track"><div class="shade-fill" id="f-bar" style="background:var(--clay);width:0"></div></div>
+        <div class="card-shade-txt" id="f-shade">—</div>
+        <span class="risk-badge" id="f-badge">—</span>
+      </div>
+
+      <!-- COOLEST card -->
+      <div class="cmp-card" id="card-cool">
+        <div class="card-head" id="cool-head" style="color:var(--green)">
+          <span class="swatch" id="cool-swatch" style="background:var(--green)"></span>
+          <span id="cool-label">Coolest</span>
+        </div>
+        <div class="card-dist" id="c-dist">—</div>
+        <div class="card-time" id="c-time">—</div>
+        <div class="shade-track"><div class="shade-fill" id="c-bar" style="background:var(--green);width:0"></div></div>
+        <div class="card-shade-txt" id="c-shade">—</div>
+        <span class="risk-badge" id="c-badge">—</span>
+      </div>
+    </div>
+
+    <!-- headline -->
+    <div id="headline-box">
+      <div id="hl-big">—</div>
+      <div id="hl-sub">—</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════ state
+let G = null;          // full graph JSON
+let adjMap   = null;   // Map<nodeId, edge[]>
+let edgeByUV = null;   // Map<"u,v", edge>
+
+let originNode = null;
+let destNode   = null;
+let alpha = 3.0;
+let hr    = 14;
+
+const MODE_COLOR = { fast: '#C2694A', bal: '#B07D3A', cool: '#3F6657' };
+
+// ══════════════════════════════════════════════ min-heap
+class MinHeap {
+  constructor() { this.h = []; }
+  push(cost, id) { this.h.push([cost, id]); this._up(this.h.length - 1); }
+  pop() {
+    const top = this.h[0], last = this.h.pop();
+    if (this.h.length) { this.h[0] = last; this._down(0); }
+    return top;
+  }
+  get size() { return this.h.length; }
+  _up(i) {
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (this.h[p][0] <= this.h[i][0]) break;
+      [this.h[p], this.h[i]] = [this.h[i], this.h[p]]; i = p;
+    }
+  }
+  _down(i) {
+    const n = this.h.length;
+    for (;;) {
+      let m = i, l = 2*i+1, r = 2*i+2;
+      if (l < n && this.h[l][0] < this.h[m][0]) m = l;
+      if (r < n && this.h[r][0] < this.h[m][0]) m = r;
+      if (m === i) break;
+      [this.h[m], this.h[i]] = [this.h[i], this.h[m]]; i = m;
+    }
+  }
+}
+
+// ══════════════════════════════════════════════ dijkstra
+function dijkstra(startId, endId, a, hour) {
+  const sk = 'shade_' + String(hour).padStart(2, '0');
+  const dist = new Map([[startId, 0]]);
+  const prev = new Map();
+  const vis  = new Set();
+  const pq   = new MinHeap();
+  pq.push(0, startId);
+
+  while (pq.size) {
+    const [cost, u] = pq.pop();
+    if (vis.has(u)) continue;
+    vis.add(u);
+    if (u === endId) break;
+    for (const e of (adjMap.get(u) || [])) {
+      const neighbor = e.v;                              // ← e.v (not e.to)
+      const ec = e.length_m * (1 + a * (1 - (e[sk] || 0)));
+      const nc = cost + ec;
+      if (!dist.has(neighbor) || nc < dist.get(neighbor)) {
+        dist.set(neighbor, nc);
+        prev.set(neighbor, u);
+        pq.push(nc, neighbor);
+      }
+    }
+  }
+  if (!dist.has(endId)) return null;
+  const path = [];
+  for (let cur = endId; cur !== undefined; cur = prev.get(cur)) path.unshift(cur);
+  return path;
+}
+
+// ══════════════════════════════════════════════ stats + geometry
+function routeStats(path, hour) {
+  const sk = 'shade_' + String(hour).padStart(2, '0');
+  let len = 0, shaded = 0;
+  const coords = [];
+  for (let i = 0; i < path.length - 1; i++) {
+    const e = edgeByUV.get(path[i] + ',' + path[i+1]);
+    if (!e) continue;
+    len    += e.length_m;
+    shaded += (e[sk] || 0) * e.length_m;
+    const c = e.coords || [];
+    if (coords.length === 0) coords.push(...c);
+    else coords.push(...c.slice(1));
+  }
+  const shadePct = len > 0 ? shaded / len * 100 : 0;
+  return { len, shadePct, sunPct: 100 - shadePct, mins: len / 80, coords };
+}
+
+function heatRisk(sunPct) {
+  if (sunPct <= 30) return { label: 'Low',      bg: '#3F6657' };
+  if (sunPct <= 55) return { label: 'Moderate', bg: '#B07D3A' };
+  if (sunPct <= 80) return { label: 'High',     bg: '#C2694A' };
+  return               { label: 'Extreme',    bg: '#A23B2E' };
+}
+
+// ══════════════════════════════════════════════ nearest node
+function nearestNode(lng, lat) {
+  let best = null, bestD = Infinity;
+  for (const n of G.nodes) {
+    const d = (n.lng - lng) ** 2 + (n.lat - lat) ** 2;
+    if (d < bestD) { bestD = d; best = n; }
+  }
+  return best;
+}
+
+// ══════════════════════════════════════════════ map
+let map;
+
+function initMap() {
+  map = new maplibregl.Map({
+    container: 'map',
+    style: 'https://tiles.openfreemap.org/styles/positron',
+    center: [139.8375, 35.7040],
+    zoom: 14.3,
+    maxBounds: [[139.795, 35.685], [139.875, 35.722]],
+    attributionControl: { compact: true },
+  });
+
+  map.on('load', () => {
+    // sources
+    map.addSource('s-fast',    { type: 'geojson', data: emptyLine() });
+    map.addSource('s-cool',    { type: 'geojson', data: emptyLine() });
+    map.addSource('s-markers', { type: 'geojson', data: emptyFC() });
+
+    // fast route (always dashed, red)
+    map.addLayer({
+      id: 'l-fast', type: 'line', source: 's-fast',
+      paint: { 'line-color': '#C2694A', 'line-width': 3.5, 'line-dasharray': [5,3], 'line-opacity': 0.5 }
+    });
+    // cool/active route (solid, green/orange)
+    map.addLayer({
+      id: 'l-cool', type: 'line', source: 's-cool',
+      paint: { 'line-color': '#3F6657', 'line-width': 5.5, 'line-opacity': 0.92 }
+    });
+    // marker circles
+    map.addLayer({
+      id: 'l-markers', type: 'circle', source: 's-markers',
+      paint: {
+        'circle-radius':       ['match', ['get','k'], 'o', 9, 'd', 9, 7],
+        'circle-color':        ['match', ['get','k'], 'o', '#C2694A', 'd', '#3F6657', '#888'],
+        'circle-stroke-width': 2.5,
+        'circle-stroke-color': '#fff',
+      }
+    });
+
+    // origin pin
+    const m = G.meta;
+    originNode = nearestNode(m.origin.lng, m.origin.lat);
+    setMarkers();
+  });
+
+  map.on('click', e => {
+    destNode = nearestNode(e.lngLat.lng, e.lngLat.lat);
+    document.getElementById('tap-prompt').classList.add('hidden');
+    setMarkers();
+    route();
+  });
+
+  map.getCanvas().style.cursor = 'crosshair';
+}
+
+function emptyLine() { return { type: 'FeatureCollection', features: [] }; }
+function emptyFC()   { return { type: 'FeatureCollection', features: [] }; }
+
+function setMarkers() {
+  if (!map.getSource('s-markers')) return;
+  const feats = [];
+  if (originNode) feats.push(pt(originNode.lng, originNode.lat, { k: 'o' }));
+  if (destNode)   feats.push(pt(destNode.lng,   destNode.lat,   { k: 'd' }));
+  map.getSource('s-markers').setData({ type: 'FeatureCollection', features: feats });
+}
+
+function pt(lng, lat, props) {
+  return { type: 'Feature', geometry: { type: 'Point', coordinates: [lng, lat] }, properties: props };
+}
+
+// ══════════════════════════════════════════════ route
+function route() {
+  if (!originNode || !destNode) return;
+
+  showError(null);
+
+  const pFast = dijkstra(originNode.id, destNode.id, 0,     hr);
+  const pCool = dijkstra(originNode.id, destNode.id, alpha, hr);
+
+  if (!pFast) { showError('Cannot find a path to that point. Try tapping somewhere else.'); return; }
+  if (!pCool) { showError('Routing error — try a different destination.'); return; }
+
+  const sFast = routeStats(pFast, hr);
+  const sCool = routeStats(pCool, hr);
+
+  // update map sources
+  const fastSrc = alpha === 0 ? 's-cool' : 's-fast';  // active route goes on top layer
+  const coolSrc = alpha === 0 ? 's-fast' : 's-cool';
+
+  if (alpha === 0) {
+    // fastest mode: swap — fast on top (green slot), cool faded
+    map.getSource('s-cool').setData(lineGJ(sFast.coords));
+    map.getSource('s-fast').setData(lineGJ(sCool.coords));
+    const c = activeColor();
+    map.setPaintProperty('l-cool', 'line-color', c);
+    map.setPaintProperty('l-cool', 'line-width', 5.5);
+    map.setPaintProperty('l-cool', 'line-opacity', 0.92);
+    map.setPaintProperty('l-fast', 'line-opacity', 0.35);
+    map.setPaintProperty('l-fast', 'line-width', 2.5);
+  } else {
+    map.getSource('s-fast').setData(lineGJ(sFast.coords));
+    map.getSource('s-cool').setData(lineGJ(sCool.coords));
+    const c = activeColor();
+    map.setPaintProperty('l-cool', 'line-color', c);
+    map.setPaintProperty('l-cool', 'line-width', 5.5);
+    map.setPaintProperty('l-cool', 'line-opacity', 0.92);
+    map.setPaintProperty('l-fast', 'line-opacity', 0.5);
+    map.setPaintProperty('l-fast', 'line-width', 3.5);
+  }
+
+  updatePanel(sFast, sCool);
+  openPanel();
+}
+
+function lineGJ(coords) {
+  return coords.length < 2 ? emptyLine() : {
+    type: 'FeatureCollection',
+    features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: {} }]
+  };
+}
+
+function activeColor() {
+  if (alpha === 0)  return '#C2694A';
+  if (alpha >= 2.5) return '#3F6657';
+  return '#B07D3A';
+}
+
+// ══════════════════════════════════════════════ panel
+function openPanel() {
+  const p = document.getElementById('panel');
+  p.classList.add('open');
+  document.getElementById('route-section').classList.add('show');
+}
+
+function updatePanel(sFast, sCool) {
+  const rF = heatRisk(sFast.sunPct);
+  const rC = heatRisk(sCool.sunPct);
+
+  // fast card
+  $('f-dist').textContent  = Math.round(sFast.len) + ' m';
+  $('f-time').textContent  = '~' + Math.round(sFast.mins) + ' min walk';
+  $('f-bar').style.width   = sFast.shadePct.toFixed(0) + '%';
+  $('f-shade').textContent = sFast.shadePct.toFixed(0) + '% in shade · ' + sFast.sunPct.toFixed(0) + '% sun';
+  badge('f-badge', rF);
+
+  // cool card label shifts by mode
+  const lbl = alpha === 0 ? 'Fastest' : alpha >= 2.5 ? 'Coolest' : 'Balanced';
+  const col = activeColor();
+  $('cool-label').textContent = lbl;
+  $('cool-head').style.color  = col;
+  $('cool-swatch').style.background = col;
+  $('c-bar').style.background = col;
+
+  $('c-dist').textContent  = Math.round(sCool.len) + ' m';
+  $('c-time').textContent  = '~' + Math.round(sCool.mins) + ' min walk';
+  $('c-bar').style.width   = sCool.shadePct.toFixed(0) + '%';
+  $('c-shade').textContent = sCool.shadePct.toFixed(0) + '% in shade · ' + sCool.sunPct.toFixed(0) + '% sun';
+  badge('c-badge', rC);
+
+  // card highlight
+  const cardFast = $('card-fast'), cardCool = $('card-cool');
+  cardFast.className = 'cmp-card' + (alpha === 0    ? ' highlight-fast' : '');
+  cardCool.className = 'cmp-card' + (alpha !== 0    ? ' highlight'      : '');
+
+  // headline
+  const sunSaved = sFast.sunPct > 0 ? (sFast.sunPct - sCool.sunPct) / sFast.sunPct * 100 : 0;
+  const dLen     = Math.round(sCool.len - sFast.len);
+  if (alpha > 0 && sunSaved > 1) {
+    const riskDiff = rF.label !== rC.label ? ` · ${rF.label} → ${rC.label} heat risk` : '';
+    const dLenTxt  = Math.abs(dLen) > 5 ? ` · ${dLen > 0 ? '+' : ''}${dLen} m` : '';
+    $('hl-big').textContent = `~${Math.round(sunSaved)}% less direct sun`;
+    $('hl-sub').textContent = `${lbl}: ${sCool.shadePct.toFixed(0)}% shaded vs ${sFast.shadePct.toFixed(0)}% fastest${riskDiff}${dLenTxt}`;
+    $('headline-box').style.display = 'block';
+  } else {
+    $('headline-box').style.display = 'none';
+  }
+}
+
+function badge(id, r) {
+  const el = $(id);
+  el.textContent = r.label;
+  el.style.background = r.bg;
+}
+
+function showError(msg) {
+  const el = $('error-box');
+  if (msg) { el.textContent = msg; el.classList.add('show'); }
+  else      { el.classList.remove('show'); }
+}
+
+function $(id) { return document.getElementById(id); }
+
+// ══════════════════════════════════════════════ control wiring
+document.querySelectorAll('#time-pills .pill').forEach(btn =>
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#time-pills .pill').forEach(b => b.classList.remove('active-time'));
+    btn.classList.add('active-time');
+    hr = parseInt(btn.dataset.hr);
+    route();
+  })
+);
+
+document.querySelectorAll('#mode-pills .pill').forEach(btn =>
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#mode-pills .pill').forEach(b => b.classList.remove('active-mode'));
+    btn.classList.add('active-mode');
+    alpha = parseFloat(btn.dataset.alpha);
+    route();
+  })
+);
+
+// ══════════════════════════════════════════════ bootstrap
+async function bootstrap() {
+  const res = await fetch('scored_graph.json');
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  G = await res.json();
+
+  adjMap   = new Map();
+  edgeByUV = new Map();
+  for (const e of G.edges) {
+    if (!adjMap.has(e.u)) adjMap.set(e.u, []);
+    adjMap.get(e.u).push(e);
+    const key = e.u + ',' + e.v;
+    if (!edgeByUV.has(key) || e.length_m < edgeByUV.get(key).length_m)
+      edgeByUV.set(key, e);
+  }
+
+  document.getElementById('loading').style.display = 'none';
+  initMap();
+}
+
+bootstrap().catch(err => {
+  document.getElementById('loading').innerHTML = `
+    <div style="padding:32px;max-width:380px;text-align:center">
+      <div style="font-size:32px;margin-bottom:12px">⚠️</div>
+      <div style="font-size:16px;font-weight:700;color:#A23B2E;margin-bottom:8px">scored_graph.json not found</div>
+      <div style="font-size:13px;color:#756E62;line-height:1.6">
+        Run <code style="background:#F7F4EC;padding:2px 6px;border-radius:4px">python bake_graph.py</code>
+        in the project folder, then reload this page.<br><br>
+        Make sure you're serving via <code style="background:#F7F4EC;padding:2px 6px;border-radius:4px">python -m http.server 8000</code>
+        and visiting <strong>http://localhost:8000</strong>
+      </div>
+    </div>`;
+  console.error(err);
+});
+</script>
+</body>
+</html>

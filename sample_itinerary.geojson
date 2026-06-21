@@ -1,0 +1,114 @@
+{
+ "type": "FeatureCollection",
+ "metadata": {
+  "time_jst": "2025-08-01T14:00:00+09:00",
+  "sun_elev": 55.7,
+  "sun_azim": 247.7,
+  "alpha": 3.0,
+  "order": [
+   "Start",
+   "A",
+   "B"
+  ],
+  "total_length_m": 1342.1,
+  "total_shade_pct": 53.9,
+  "as_entered_length_m": 1342.1,
+  "as_entered_shade_pct": 53.9,
+  "NOTE": "SAMPLE \u2014 straight-line placeholder geometry for UI testing, NOT real routed paths. Replace by running itinerary.py on the real data."
+ },
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "leg",
+    "index": 0,
+    "from": "Start",
+    "to": "A",
+    "length_m": 732.4,
+    "shade_pct": 48.0
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      139.832,
+      35.7045
+     ],
+     [
+      139.84,
+      35.7055
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "leg",
+    "index": 1,
+    "from": "A",
+    "to": "B",
+    "length_m": 609.7,
+    "shade_pct": 61.0
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      139.84,
+      35.7055
+     ],
+     [
+      139.846,
+      35.703
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "stop",
+    "index": 0,
+    "label": "Start"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     139.832,
+     35.7045
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "stop",
+    "index": 1,
+    "label": "A"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     139.84,
+     35.7055
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "stop",
+    "index": 2,
+    "label": "B"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     139.846,
+     35.703
+    ]
+   }
+  }
+ ]
+}

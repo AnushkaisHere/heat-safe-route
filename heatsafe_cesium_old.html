@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heat-Safe Itinerary — 3D shade view (Koto-ku)</title>
+
+<!-- CesiumJS 1.142 -->
+<script src="https://cesium.com/downloads/cesiumjs/releases/1.142/Build/Cesium/Cesium.js"></script>
+<link href="https://cesium.com/downloads/cesiumjs/releases/1.142/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+
+<style>
+  html, body, #cesiumContainer { width:100%; height:100%; margin:0; padding:0; overflow:hidden; font-family:system-ui,sans-serif; }
+  #hud {
+    position:absolute; top:12px; left:12px; z-index:10; background:rgba(20,22,28,.82);
+    color:#eee; padding:14px 16px; border-radius:10px; max-width:320px; line-height:1.45; font-size:13px;
+  }
+  #hud h1 { font-size:15px; margin:0 0 8px; }
+  #hud .row { display:flex; align-items:center; gap:8px; margin:4px 0; }
+  #hud .sw { width:22px; height:4px; border-radius:2px; display:inline-block; flex:0 0 auto; }
+  #hud small { color:#9aa; }
+  #hud .totals { margin-top:8px; padding-top:8px; border-top:1px solid #ffffff22; }
+  #time { width:100%; margin-top:8px; }
+  #warn { color:#ffb3b3; margin-top:6px; }
+</style>
+</head>
+<body>
+<div id="cesiumContainer"></div>
+<div id="hud">
+  <h1>Heat-Safe Itinerary — Koto-ku</h1>
+  <div id="legend"><small>loading itinerary…</small></div>
+  <div id="totals" class="totals"></div>
+  <div id="suninfo"><small>sun: —</small></div>
+  <label for="time"><small>time of day (drag to move sun &amp; shadows)</small></label>
+  <input id="time" type="range" min="5" max="19" step="0.25" value="14">
+  <div id="clocklbl"><small>—</small></div>
+  <div id="warn"></div>
+</div>
+
+<script>
+// ============================================================================
+//  >>> SET YOUR TILESET URL HERE <<<  (same as before — local PLATEAU LOD1 tiles)
+const TILESET_URL = "http://localhost:8000/13108_koto-ku_pref_2025_citygml_1_op_bldg_3dtiles_13108_koto-ku_lod1/tileset.json";
+//  >>> ITINERARY DATA <<<  produced by itinerary.py; serve it in THIS folder.
+//      To smoke-test the UI before the real run, point this at the sample file.
+const ITINERARY_URL = "itinerary.geojson";   // or "sample_itinerary.geojson"
+// ============================================================================
+
+// distinct colour per leg (cycles if there are >4 legs)
+const LEG_COLORS = ["#1aff5a", "#4da6ff", "#ffd11a", "#ff7be5"];
+
+Cesium.Ion.defaultAccessToken = "";   // no ion: OSM imagery, ellipsoid terrain
+
+const viewer = new Cesium.Viewer("cesiumContainer", {
+  baseLayer: new Cesium.ImageryLayer(
+    new Cesium.OpenStreetMapImageryProvider({ url: "https://tile.openstreetmap.org/" })
+  ),
+  terrain: undefined,
+  baseLayerPicker: false, geocoder: false, timeline: false, animation: false,
+  sceneModePicker: false, homeButton: false, navigationHelpButton: false,
+  shadows: true,
+});
+viewer.scene.globe.depthTestAgainstTerrain = true;
+viewer.shadowMap.softShadows = true;
+viewer.shadowMap.size = 4096;
+viewer.scene.light = new Cesium.SunLight();
+
+// ---- clock / sun -----------------------------------------------------------
+let CLOCK_DATE = "2025-08-01";   // overwritten from itinerary metadata if present
+function applyClock(h, m) {
+  const iso = `${CLOCK_DATE}T${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:00+09:00`;
+  viewer.clock.currentTime = Cesium.JulianDate.fromIso8601(iso);
+  viewer.clock.shouldAnimate = false;
+  document.getElementById("clocklbl").innerHTML =
+    `<small>${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")} JST, ${CLOCK_DATE}</small>`;
+}
+function setJST(hourFloat) {
+  applyClock(Math.floor(hourFloat), Math.round((hourFloat - Math.floor(hourFloat)) * 60));
+}
+setJST(14);
+document.getElementById("time").addEventListener("input", e => setJST(parseFloat(e.target.value)));
+
+// ---- render the itinerary from GeoJSON -------------------------------------
+function flatten(coords) {            // [[lon,lat],...] -> [lon,lat,lon,lat,...]
+  const out = [];
+  for (const c of coords) { out.push(c[0], c[1]); }
+  return out;
+}
+
+function renderItinerary(gj) {
+  const meta = gj.metadata || {};
+  const legs  = gj.features.filter(f => f.properties.kind === "leg")
+                           .sort((a, b) => a.properties.index - b.properties.index);
+  const shortLegs = gj.features.filter(f => f.properties.kind === "shortest_leg")
+                               .sort((a, b) => a.properties.index - b.properties.index);
+  const stops = gj.features.filter(f => f.properties.kind === "stop")
+                           .sort((a, b) => a.properties.index - b.properties.index);
+
+  // draw shortest legs first (underneath), in red
+  shortLegs.forEach(f => {
+    viewer.entities.add({
+      polyline: {
+        positions: Cesium.Cartesian3.fromDegreesArray(flatten(f.geometry.coordinates)),
+        width: 4, clampToGround: true,
+        material: Cesium.Color.fromCssColorString("#ff3333"),
+      }
+    });
+  });
+
+  // draw coolest legs on top
+  legs.forEach((f, i) => {
+    viewer.entities.add({
+      polyline: {
+        positions: Cesium.Cartesian3.fromDegreesArray(flatten(f.geometry.coordinates)),
+        width: 6, clampToGround: true,
+        material: Cesium.Color.fromCssColorString(LEG_COLORS[i % LEG_COLORS.length]),
+      }
+    });
+  });
+
+  // numbered stop markers
+  stops.forEach(f => {
+    const [lon, lat] = f.geometry.coordinates;
+    const isStart = f.properties.index === 0;
+    viewer.entities.add({
+      position: Cesium.Cartesian3.fromDegrees(lon, lat),
+      point: { pixelSize: 14, heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+               color: isStart ? Cesium.Color.WHITE : Cesium.Color.BLACK,
+               outlineColor: isStart ? Cesium.Color.BLACK : Cesium.Color.WHITE, outlineWidth: 2 },
+      label: { text: `${f.properties.index}: ${f.properties.label}`,
+               font: "13px sans-serif", pixelOffset: new Cesium.Cartesian2(0, -20),
+               heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+               fillColor: Cesium.Color.WHITE, showBackground: true }
+    });
+  });
+
+  // HUD: per-leg legend + totals + sun, all from the data
+  let legendHtml = legs.map((f, i) =>
+    `<div class="row"><span class="sw" style="background:${LEG_COLORS[i % LEG_COLORS.length]}"></span>`
+    + `coolest leg ${i+1}: ${f.properties.from} → ${f.properties.to} `
+    + `<small>(${f.properties.shade_pct}% shade)</small></div>`).join("");
+  if (shortLegs.length) {
+    legendHtml += `<div class="row"><span class="sw" style="background:#ff3333"></span>`
+      + `shortest route <small>(${meta.shortest_shade_pct ?? "—"}% shade)</small></div>`;
+  }
+  document.getElementById("legend").innerHTML = legendHtml;
+
+  if (meta.total_length_m != null) {
+    let html = `<small>order: ${(meta.order||[]).join(" → ")}<br>`
+             + `coolest: ${meta.total_length_m} m, ${meta.total_shade_pct}% shaded`;
+    if (meta.shortest_length_m != null) {
+      const dLen = (meta.total_length_m - meta.shortest_length_m).toFixed(0);
+      const dShade = (meta.total_shade_pct - meta.shortest_shade_pct).toFixed(1);
+      html += `<br>shortest: ${meta.shortest_length_m} m, ${meta.shortest_shade_pct}% shaded`
+            + `<br>coolest is ${dLen >= 0 ? "+" : ""}${dLen} m but `
+            + `${dShade >= 0 ? "+" : ""}${dShade} pp more shaded`;
+    }
+    if (meta.NOTE) html += `<br><span style="color:#ffb3b3">${meta.NOTE}</span>`;
+    document.getElementById("totals").innerHTML = html + `</small>`;
+  }
+  if (meta.sun_elev != null) {
+    document.getElementById("suninfo").innerHTML =
+      `<small>sun: ${meta.sun_elev}° elevation / ${meta.sun_azim}° azimuth</small>`;
+  }
+
+  // sync the sun/clock to the itinerary's scoring instant so shadows match the numbers
+  if (meta.time_jst) {
+    CLOCK_DATE = meta.time_jst.slice(0, 10);
+    const hh = +meta.time_jst.slice(11, 13), mm = +meta.time_jst.slice(14, 16);
+    document.getElementById("time").value = hh + mm / 60;
+    applyClock(hh, mm);
+  }
+
+  // frame the camera on the bounding box of every coordinate
+  let minLon = 180, maxLon = -180, minLat = 90, maxLat = -90;
+  legs.forEach(f => f.geometry.coordinates.forEach(([lo, la]) => {
+    minLon = Math.min(minLon, lo); maxLon = Math.max(maxLon, lo);
+    minLat = Math.min(minLat, la); maxLat = Math.max(maxLat, la);
+  }));
+  const cLon = (minLon + maxLon) / 2, cLat = (minLat + maxLat) / 2;
+  const spanM = Math.max((maxLat - minLat) * 111000, (maxLon - minLon) * 90300, 200);
+  viewer.camera.flyTo({
+    destination: Cesium.Cartesian3.fromDegrees(cLon, cLat - spanM / 222000, Math.max(900, spanM * 1.5)),
+    orientation: { heading: Cesium.Math.toRadians(20), pitch: Cesium.Math.toRadians(-45) }
+  });
+}
+
+// ---- load buildings + itinerary --------------------------------------------
+(async () => {
+  // PLATEAU buildings (3D Tiles)
+  try {
+    const tileset = await Cesium.Cesium3DTileset.fromUrl(TILESET_URL);
+    tileset.shadows = Cesium.ShadowMode.ENABLED;
+    viewer.scene.primitives.add(tileset);
+  } catch (e) {
+    console.warn("Tileset failed to load — check TILESET_URL.", e);
+    document.getElementById("warn").innerHTML =
+      "Buildings didn't load — check TILESET_URL. (Itinerary still draws.)";
+  }
+
+  // the optimized itinerary
+  try {
+    const resp = await fetch(ITINERARY_URL, { cache: "no-store" });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    renderItinerary(await resp.json());
+  } catch (e) {
+    console.error("Itinerary failed to load.", e);
+    document.getElementById("legend").innerHTML =
+      `<small style="color:#ffb3b3">Couldn't load ${ITINERARY_URL}.<br>`
+      + `Run <code>python itinerary.py</code>, then serve the .geojson in THIS folder and `
+      + `open via <code>http://localhost:8000/heatsafe_cesium.html</code> (not file://).</small>`;
+    // fall back to a wide view of the coverage area so the scene isn't empty
+    viewer.camera.flyTo({
+      destination: Cesium.Cartesian3.fromDegrees(139.838, 35.7045 - 0.012, 1600),
+      orientation: { heading: Cesium.Math.toRadians(20), pitch: Cesium.Math.toRadians(-45) }
+    });
+  }
+})();
+</script>
+</body>
+</html>
